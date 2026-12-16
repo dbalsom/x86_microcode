@@ -1,0 +1,1703 @@
+
+<!-- saved from url=(0045)https://static.righto.com/8087/microcode.html -->
+<html><head><meta http-equiv="Content-Type" content="text/html; charset=windows-1252"><style>
+  pre.microcode {font-family: courier, fixed; padding: 10px; background-color: #f5f5f5; display:inline-block;border:none;}
+  pre.microcode span {color: green; font-style:italic; font-family: sans-serif; font-size: 90%;}
+</style>
+</head><body><pre class="microcode">
+#0000 RNI                 
+<span>FDIV,FSUB,FSUBR,FMUL,FADD,FDIVR:</span>
+#0001 call MEM_OP if mem op <span>maybe get args from memory</span>
+#0002 jmp #0004 if mem op 
+#0003 st(i) -&gt; tmpB        <span>get from stack</span>
+#0004 jmp #0018 if DE (denormalized) interrupt <span>quit if denormalized interrupt</span>
+#0005 st(0) -&gt; tmpA        <span>top of stack to tmpA</span>
+#0006 jmp #0008 if not reverse bit <span>no jump if FSUBR, FMUL, FDIVR?</span>
+#0007 xchg tmp             <span>reverse arguments</span>
+#0008 jmp #0019 if tmp anomalous <span>handle anomalous values</span>
+#0009 call INSTR_SWITCH    <span>switch on instruction type: J1(mul), J2(add/sub), J3(div)</span>
+#0010 call NONNORMAL_RESULT if not exp normal <span>Back, finish up instruction</span>
+#0011 jmp #0014 if dst st(i) <span>test d destination bit</span>
+#0012 tmpA -&gt; st(0)        <span>destination st(0)</span>
+#0013 RNI                 
+#0014 tmpA -&gt; st(i)        <span>exit: destination st(i)</span>
+#0015 jmp #0018 if not pop at end <span>RNI if not pop</span>
+#0016 empty -&gt; SP(0) tag   <span>mark top of stack empty</span>
+#0017 stackPtr++           <span>pop</span>
+#0018 RNI                 
+#0019 call SPECIAL_TMPS    <span>handle special values</span>
+#0020 jmp #0023 if not flag
+#0021 jmp #0011 if expConv[0] <span>jump to finish</span>
+#0022 jmp #0009            <span>switch on instruction type</span>
+#0023 cond3b -&gt; sign latch <span>more conditions</span>
+#0024 jmp #0039 if expConv[0]
+#0025 jmp #0032 if not tmpB:tag ZERO
+#0026 jmp #0035 if tmpA:tag ZERO
+#0027 except:zero div     
+#0028 NaN -&gt; tmpA          <span>NaN, finish</span>
+#0029 high bit -&gt; tmpA:frac
+#0030 sign latch -&gt; tmpA sign
+#0031 jmp #0037            <span>finish up</span>
+#0032 jmp #0035 if not tmpA:tag ZERO <span>divide by denorm/0</span>
+#0033 tmpB:frac -&gt; sumreg:frac <span>divide by 0</span>
+#0034 jmp #0055 if not Sum register is zero
+#0035 except:invalid      
+#0036 NaN -&gt; tmpA         
+#0037 jmp #0018 if intr    <span>jump to RNI</span>
+#0038 jmp #0011            <span>finish</span>
+#0039 jmp #0051 if not tmpA:tag SPECIAL <span>more conditions</span>
+#0040 jmp #0046 if not tmpB:tag SPECIAL
+#0041 jmp #0028 if FMUL   
+#0042 jmp #0035 if FDIV FDIVR
+#0043 jmp #0035 if not affine ∞ <span>∞×∞: test if affine</span>
+#0044 jmp #0035 if unsigned sub <span>test if ∞ add or subtract</span>
+#0045 jmp #0038           
+#0046 jmp #0049 if not FMUL
+#0047 jmp #0035 if tmpB:tag ZERO
+#0048 jmp #0028           
+#0049 jmp #0028 if FDIV FDIVR
+#0050 jmp #0038           
+#0051 jmp #0054 if not FMUL
+#0052 jmp #0035 if tmpA:tag ZERO <span>divide by 0?</span>
+#0053 jmp #0028           
+#0054 jmp #0057 if not FDIV FDIVR
+#0055 zero -&gt; tmpA         <span>0÷denorm or n÷∞</span>
+#0056 jmp #0030            <span>do something and finish up</span>
+#0057 xchg tmp            
+#0058 jmp #0061 if sign mismatch
+#0059 jmp #0062 if unsigned sub <span>test if adding or subtracting</span>
+#0060 jmp #0038            <span>finish</span>
+#0061 jmp #0038 if unsigned sub <span>finish</span>
+#0062 tmpA sign -&gt; sign latch <span>complement sign</span>
+#0063 !sign latch -&gt; tmpA sign
+#0064 jmp #0038            <span>finish</span>
+<span>FLD,FFREE:</span>
+#0065 call MEM_OP if mem op
+#0066 jmp #0074 if dst st(i)
+#0067 stackPtr--          
+#0068 stack overflow?     
+#0069 jmp #0071 if mem op 
+#0070 st(i) -&gt; tmpB       
+#0071 jmp #0079 if tmpA/B empty
+#0072 tmpB -&gt; st(0)       
+#0073 RNI                 
+#0074 empty -&gt; SP(i) tag  
+#0075 jmp #0073 if not pop at end
+#0076 empty -&gt; SP(0) tag  
+#0077 stackPtr++          
+#0078 RNI                 
+#0079 NaN -&gt; tmpB         
+#0080 except:invalid      
+#0081 jmp #0077 if intr   
+#0082 jmp #0072           
+<span>MEM_OP (J4):</span>
+#0083 jmp J6 if not X0X XXXXXXXX <span>mem op</span>
+#0084 jmp #0093 if not not cond 07 or 1XX XXXXXXXX
+#0085 shift biu L 5 bytes, 0 bits <span>32-bit real</span>
+#0086 set sumShift, clear MFlatch
+#0087 shift L -&gt; sumreg:frac
+#0088 biu -&gt; tmpB:sign,exp
+#0089 shift tmpB:exp L 7 bytes, 0 bits
+#0090 sumreg -&gt; tmpB:frac, 1 -&gt; bit63
+#0091 shift tmpB:exp R 0 bytes, 7 bits
+#0092 jmp #0104           
+#0093 shift biu L 1 bytes, 3 bits <span>64-bit real</span>
+#0094 shift L -&gt; sumreg:frac
+#0095 shift biu L 3 bytes, 3 bits
+#0096 sumreg -&gt; sumreg:frac
+#0097 shift biu L 5 bytes, 3 bits
+#0098 set sumShift, clear MFlatch
+#0099 sumreg -&gt; sumreg:frac
+#0100 biu -&gt; tmpB:sign,exp
+#0101 shift tmpB:exp L 7 bytes, 3 bits
+#0102 sumreg -&gt; tmpB:frac, 1 -&gt; bit63
+#0103 shift tmpB:exp R 0 bytes, 4 bits
+#0104 shift R -&gt; expConv   <span>merge: 32- or 64-bit real</span>
+#0105 expConv -&gt; tmpB:exp 
+#0106 return if exp normal
+#0107 shift tmpB:frac L 0 bytes, 1 bits
+#0108 shift L -&gt; sumreg:frac
+#0109 jmp #0119 if Inf    
+#0110 jmp #0115 if not Sum register is zero
+#0111 zero -&gt; tmpB:exp    
+#0112 zero -&gt; tmpB:frac   
+#0113 zero -&gt; tmpB tag    
+#0114 return              
+#0115 except:denorm       
+#0116 shift sumreg:frac R 0 bytes, 1 bits
+#0117 shift R -&gt; tmpB:frac
+#0118 return              
+#0119 special -&gt; tmpB tag 
+#0120 NaN -&gt; tmpB:exp     
+#0121 return               <span>end of J4</span>
+<span>J6:</span>
+#0122 zero -&gt; sumreg:frac,sign,rnd <span>not 32- or 64-bit real</span>
+#0123 jmp #0130 if not cond 07 or 1XX XXXXXXXX
+#0124 jmp #0133 if FADD FCOM FCOMP FCOMPP FDIV FDIVR FFREE FLD FMUL FST FSTP FSUB FSUBR FXCH
+#0125 biu -&gt; sumreg:frac  
+#0126 NOP                 
+#0127 shift biu L 2 bytes, 0 bits
+#0128 sumreg -&gt; sumreg:frac
+#0129 jmp #0149 if not not FLD/FSTP temp-real or BCD
+#0130 shift biu L 4 bytes, 0 bits
+#0131 set sumShift, clear MFlatch
+#0132 sumreg -&gt; sumreg:frac
+#0133 shift biu L 6 bytes, 0 bits
+#0134 sumreg -&gt; tmpB:frac 
+#0135 0 -&gt; tmpB sign      
+#0136 tmpB:frac -&gt; sumreg:frac
+#0137 jmp #0141 if not tmpB:frac[63]
+#0138 tmpB:frac -&gt; Breg   
+#0139 adder: zero - Breg cin=1
+#0140 1 -&gt; tmpB sign      
+#0141 jmp #0159 if Sum register is zero
+#0142 call J21            
+#0143 shift L -&gt; tmpB:frac
+#0144 expconst 0x400e/401e/403e
+#0145 expConst -&gt; tmpC    
+#0146 adder: tmpC - Breg cin=1
+#0147 sumreg:frac -&gt; tmpB:exp
+#0148 return              
+<span>load f80:</span>
+#0149 shift biu L 4 bytes, 0 bits
+#0150 sumreg -&gt; sumreg:frac
+#0151 shift biu L 6 bytes, 0 bits
+#0152 set sumShift, clear MFlatch
+#0153 sumreg -&gt; tmpB:frac 
+#0154 biu -&gt; tmpB:sign,exp
+#0155 tmpB:exp -&gt; expConv 
+#0156 jmp #0163 if FLD/FSTP temp-real
+#0157 call LOAD_B80       
+#0158 jmp #0141 if not Sum register is zero
+#0159 tmpB sign -&gt; tmpA sign
+#0160 zero -&gt; tmpB        
+#0161 tmpA sign -&gt; tmpB sign
+#0162 return              
+#0163 return if exp normal
+#0164 tmpB:frac -&gt; sumreg:frac
+#0165 jmp #0170 if Inf    
+#0166 jmp #0169 if not Sum register is zero <span>denorm exception</span>
+#0167 zero -&gt; tmpB tag    
+#0168 return              
+#0169 except:denorm       
+#0170 special -&gt; tmpB tag 
+#0171 return               <span>end of J6</span>
+#0172 NOP                 
+<span>LOAD_B80 (J7):</span>
+#0173 #15 -&gt; loopcounter  
+#0174 tmpB:exp -&gt; tmpC    
+#0175 shift tmpC L 7 bytes, 0 bits
+#0176 shift L -&gt; tmpA:frac
+#0177 shift tmpA:frac R 7 bytes, 4 bits
+#0178 shift R -&gt; sumreg:frac
+#0179 shift sumreg:frac L 0 bytes, 1 bits
+#0180 shift L -&gt; Breg     
+#0181 shift sumreg:frac L 0 bytes, 3 bits
+#0182 adder: shift L + Breg cin=0
+#0183 sumreg:frac -&gt; Breg 
+#0184 shift tmpC L 7 bytes, 4 bits
+#0185 shift L -&gt; tmpA:frac
+#0186 shift tmpA:frac R 7 bytes, 4 bits
+#0187 adder: shift R + Breg cin=0
+#0188 shift sumreg:frac L 0 bytes, 1 bits <span>loop point</span>
+#0189 shift L -&gt; Breg     
+#0190 shift sumreg:frac L 0 bytes, 3 bits
+#0191 adder: shift L + Breg cin=0
+#0192 sumreg:frac -&gt; Breg 
+#0193 shift tmpB:frac R 7 bytes, 4 bits
+#0194 adder: shift R + Breg cin=0
+#0195 shift tmpB:frac L 0 bytes, 4 bits
+#0196 shift L -&gt; tmpB:frac
+#0197 jmp #0188 if not const latch zero
+#0198 sumreg:frac -&gt; tmpB:frac
+#0199 return               <span>end of J7</span>
+<span>FXCH:</span>
+#0200 st(0) -&gt; tmpA       
+#0201 NOP                 
+#0202 st(i) -&gt; tmpB       
+#0203 jmp #0210 if not tmpA/B empty
+#0204 except:invalid      
+#0205 jmp #0213 if intr   
+#0206 jmp #0208 if not tmpA:tag empty
+#0207 NaN -&gt; tmpA         
+#0208 jmp #0210 if not tmpB:tag VALID
+#0209 NaN -&gt; tmpB         
+#0210 tmpB -&gt; st(0)       
+#0211 NOP                 
+#0212 tmpA -&gt; st(i)       
+#0213 RNI                  <span>end of FXCH</span>
+#0214 NOP                 
+#0215 NOP                 
+#0216 NOP                 
+<span>FNOP,FSTP,FST:</span>
+#0217 st(0) -&gt; tmpA       
+#0218 jmp #0224 if dst st(0) <span>exit if FNOP</span>
+#0219 jmp #0228 if tmpA:tag empty
+#0220 tmpA:frac -&gt; sumreg:frac
+#0221 jmp J9 if FLD/FSTP temp-real
+#0222 jmp STORE_SPECIAL if mem op
+#0223 tmpA -&gt; st(i)       
+#0224 jmp #0227 if not pop at end <span>exit (maybe pop)</span>
+#0225 empty -&gt; SP(0) tag  
+#0226 stackPtr++          
+#0227 RNI                 
+#0228 except:invalid      
+#0229 jmp #0227 if intr   
+#0230 NaN -&gt; tmpA         
+#0231 jmp #0220            <span>end of FNOP, FSTP, FST</span>
+<span>ADD/SUB (J2):</span>
+#0232 jmp #0236 if not tmpA:tag ZERO <span>Check for 0+0</span>
+#0233 jmp #0236 if not tmpB:tag ZERO
+#0234 return if not unsigned sub <span>0+0 same signs</span>
+#0235 jmp #0263            <span>handle 0+0 different signs</span>
+#0236 tmpA sign -&gt; sign latch <span>nonzero: tmpA sign to sign latch</span>
+#0237 tmpB:exp -&gt; Breg    
+#0238 adder: tmpA:exp - Breg cin=1 <span>compare exponents</span>
+#0239 jmp #0245 if adder pos
+#0240 sumreg:frac -&gt; Breg  <span>swap if tmpB's exponent larger</span>
+#0241 adder: zero - Breg cin=1
+#0242 xchg tmp            
+#0243 jmp #0245 if not unsigned sub
+#0244 !sign latch -&gt; sign latch <span>toggle sign if swapping matters</span>
+#0245 xchg tmp             <span>continue</span>
+#0246 shift zero R 0 bytes, 0 bits zero
+#0247 call CREATE_DENORM   <span>shift tmpB to match exponents</span>
+#0248 xchg tmp            
+#0249 zero -&gt; tmpB:exp     <span>store exp adjustment in tmpB:exp</span>
+#0250 jmp #0269 if not unsigned sub <span>base addition?</span>
+#0251 adder: tmpA:frac - Breg cin=1, roundmode <span>tmp A - tmpB</span>
+#0252 jmp #0256 if adder pos
+#0253 sumreg:frac,rnd -&gt; Breg/rnd <span>negate frac</span>
+#0254 adder: zero - Breg cin=1, roundmode
+#0255 !sign latch -&gt; sign latch <span>toggle sign</span>
+#0256 jmp #0275 if Sum register is zero <span>jump if result zero</span>
+#0257 shift R -&gt; tmpB:frac <span>orig tmpB, from CREATE_DENORM</span>
+#0258 jmp #0282 if tmpA top bit <span>tmpA not denorm?</span>
+#0259 jmp #0282 if tmpB:frac[63] <span>tmpB not denorm?</span>
+#0260 jmp #0289            <span>skip normalization if both denorms</span>
+#0261 tmpA:exp -&gt; expConv  <span>handle zero</span>
+#0262 jmp #0264 if not tmpA top bit
+#0263 zero -&gt; tmpA         <span>handle zero cases</span>
+#0264 0 -&gt; tmpA sign       <span>+0</span>
+#0265 zero -&gt; tmpA:frac   
+#0266 return if not round chop
+#0267 1 -&gt; tmpA sign       <span>return -0</span>
+#0268 return              
+#0269 adder: tmpA:frac + Breg cin=0, roundmode <span>base addition: tmpA + tmpB</span>
+#0270 jmp #0289 if not sumreg[64] <span>check for overflow</span>
+#0271 shift 1 sumreg:sign,frac,rnd R <span>shift right 1 bit to normalize</span>
+#0272 shift R -&gt; sumreg:frac,sign,rnd
+#0273 expAdj++             <span>increment exp adjustment</span>
+#0274 jmp #0289            <span>wrap up addition</span>
+#0275 shift sumreg:frac,rnd L 0 bytes, 3 bits <span>zero? shift to get rounding bits</span>
+#0276 shift L -&gt; sumreg:frac
+#0277 jmp #0261 if Sum register is zero <span>jump if no rounding bits</span>
+#0278 zero -&gt; sumreg:frac  <span>clear result</span>
+#0279 jmp #0289 if not tmpA top bit <span>denorm?</span>
+#0280 expAdj--             <span>if not denorm, adjust exp down</span>
+#0281 1 -&gt; sumreg:frac,rnd <span>set lowest bit in result</span>
+#0282 lzcount -&gt; shiftcountH <span>leading zero adjust: handle bytes</span>
+#0283 shift sumreg:frac,rnd L count byte sticky
+#0284 shift L -&gt; sumreg:frac,rnd
+#0285 lzcount -&gt; shiftcountL <span>handle leading zero bits</span>
+#0286 shift sumreg:frac,rnd L count bit sticky
+#0287 shift L -&gt; sumreg:frac,rnd
+#0288 shiftcount -&gt; tmpB:exp <span>remember the bit shift amount</span>
+#0289 sign latch -&gt; tmpA sign <span>store sign</span>
+#0290 call ADJUST_PRECISION if not FBLD/FBSTP <span>adjust precision if necessary</span>
+#0291 sumreg:frac -&gt; tmpA:frac <span>store adjusted frac part</span>
+#0292 tmpB:exp -&gt; Breg     <span>get exp</span>
+#0293 adder: tmpA:exp - Breg cin=0 <span>adjust by Breg</span>
+#0294 expAdj -&gt; Breg      
+#0295 adder: sumreg:frac + Breg cin=0 <span>adjust by expAdj</span>
+#0296 sumreg:frac -&gt; expConv <span>exp in expConv to check for overflow, etc</span>
+#0297 sumreg:frac -&gt; tmpA:exp <span>store exp in tmpA</span>
+#0298 return               <span>done</span>
+<span>ADJUST_PRECISION (J11):</span>
+#0299 jmp #0306 if not precision64 <span>FMUL, FDIV routine</span>
+#0300 return if not round up, update CC1
+#0301 adder: sumreg:frac + 0 cin=1
+#0302 return if not sumreg[64]
+#0303 high bit -&gt; sumreg:frac,sign <span>finish</span>
+#0304 expAdj++            
+#0305 return              
+#0306 23/52 -&gt; shiftcount  <span>more FMUL routine</span>
+#0307 shift sumreg:frac,rnd L count byte bit sticky
+#0308 NOP                 
+#0309 rounding(H) -&gt; sumreg[grs]
+#0310 shift sumreg:frac R ~count byte bit
+#0311 shift R -&gt; sumreg:frac
+#0312 jmp #0314 if not round up, update CC1
+#0313 adder: sumreg:frac + 0 cin=1
+#0314 shift sumreg:frac L ~count byte bit
+#0315 shift L -&gt; sumreg:frac,sign
+#0316 return if not sumreg[64]
+#0317 jmp #0303            <span>return path</span>
+<span>NONNORMAL_RESULT (J16):</span>
+#0318 return if tmpA:tag ZERO <span>Handle non-normal result</span>
+#0319 update overflow/underflow exceptions
+#0320 expconst 0x6000      <span>Add/subtract 6000 exponent bias</span>
+#0321 jmp #0329 if not intr
+#0322 expConst -&gt; Breg    
+#0323 jmp #0326 if neg    
+#0324 adder: tmpA:exp + Breg cin=0 <span>Add for underflow</span>
+#0325 jmp #0327           
+#0326 adder: tmpA:exp - Breg cin=1 <span>Subtract for overflow</span>
+#0327 sumreg:frac -&gt; tmpA:exp <span>New exponent to tmpA</span>
+#0328 return              
+#0329 jmp #0344 if neg     <span>Masked interrupt</span>
+#0330 tmpA:exp -&gt; Breg     <span>Underflow</span>
+#0331 adder: 1 - Breg cin=1
+#0332 call CREATE_DENORM  
+#0333 adder: zero + Breg cin=0, roundmode
+#0334 call ADJUST_PRECISION <span>Call multiply</span>
+#0335 jmp #0340 if Sum register is zero <span>Return +/- zero as appropriate</span>
+#0336 zero -&gt; tmpA:exp    
+#0337 sumreg:frac -&gt; tmpA:frac
+#0338 special -&gt; tmpA tag 
+#0339 return              
+#0340 tmpA sign -&gt; sign latch <span>Return +/- zero</span>
+#0341 zero -&gt; tmpA        
+#0342 sign latch -&gt; tmpA sign
+#0343 return              
+#0344 NaN -&gt; tmpA:exp      <span>overflow: maybe return Inf</span>
+#0345 tmpA:frac -&gt; tmpB:frac <span>Save tmpA frac in tmpB</span>
+#0346 except:precision     <span>Set precision exception</span>
+#0347 high bit -&gt; tmpA:frac
+#0348 special -&gt; tmpA tag 
+#0349 return if not round chop
+#0350 1 -&gt; Breg            <span>Return max float</span>
+#0351 adder: tmpA:exp - Breg cin=1
+#0352 sumreg:frac -&gt; tmpA:exp <span>exp=7fff-1=7ffe</span>
+#0353 adder: zero - Breg cin=1
+#0354 sumreg:frac -&gt; tmpA:frac <span>frac 0-1 = ff...ff</span>
+#0355 norm -&gt; tmpA tag     <span>Normal value</span>
+#0356 return if tmpB:frac[63] <span>Return unless zero, denorm, unnorm</span>
+#0357 tmpB:frac -&gt; tmpA:frac <span>Return original tmpA frac</span>
+#0358 return               <span>end of J16</span>
+<span>MUL (J1):</span>
+#0359 cond3b -&gt; tmpA sign  <span>Entry for FMUL</span>
+#0360 return if tmpA:tag ZERO
+#0361 tmpA sign -&gt; tmpB sign
+#0362 jmp #0365 if not tmpB:tag ZERO
+#0363 tmpB -&gt; tmpA        
+#0364 return              
+#0365 jmp #0371 if tmpA[39:0]==0 <span>continue FMUL</span>
+#0366 xchg tmp            
+#0367 jmp #0371 if tmpA[39:0]==0
+#0368 tmpA:frac -&gt; skipShifter
+#0369 #31 -&gt; loopcounter  
+#0370 jmp #0374           
+#0371 shift tmpA:frac R 5 bytes, 0 bits <span>continue FMUL</span>
+#0372 shift R -&gt; skipShifter
+#0373 #11 -&gt; loopcounter  
+#0374 tmpB:frac -&gt; Breg/rnd <span>continue FMUL</span>
+#0375 2R mul -&gt; sum shift ctrl
+#0376 zero -&gt; sumreg:frac,sign,rnd
+#0377 adder: sumreg:sign,frac, loop
+#0378 set sumShift        
+#0379 adder: sumreg:sign,frac, mode MN
+<span>J17:</span>
+#0380 jmp #0384 if reg bit 63 <span>FMUL fallthrough, FYL2X call?</span>
+#0381 shift 1 sumreg:frac,rnd L
+#0382 shift L -&gt; sumreg:frac,rnd
+#0383 expAdj--            
+#0384 call ADJUST_PRECISION <span>Call FMUL routine</span>
+#0385 sumreg:frac -&gt; tmpA:frac
+#0386 expconst 0x3fff     
+#0387 tmpB:exp -&gt; Breg    
+#0388 adder: tmpA:exp + Breg cin=0
+#0389 expConst -&gt; Breg    
+#0390 adder: sumreg:frac - Breg cin=1
+#0391 expAdj -&gt; Breg      
+#0392 adder: sumreg:frac + Breg cin=0
+#0393 sumreg:frac -&gt; expConv
+#0394 sumreg:frac -&gt; tmpA:exp
+#0395 return               <span>end of J17</span>
+<span>SQUARE (J15):</span>
+#0396 jmp #0400 if tmpB:tag SPECIAL <span>common subroutine</span>
+#0397 tmpB:frac -&gt; skipShifter
+#0398 #31 -&gt; loopcounter  
+#0399 jmp #0403           
+#0400 shift tmpB:frac R 3 bytes, 6 bits
+#0401 shift R -&gt; skipShifter
+#0402 #16 -&gt; loopcounter  
+#0403 2R mulX -&gt; sum shift ctrl
+#0404 zero -&gt; sumreg:frac,sign,rnd
+#0405 adder: sumreg:sign,frac,rnd, loop
+#0406 set sumShift        
+#0407 adder: sumreg:sign,frac,rnd, mode MN
+#0408 return               <span>end of J15</span>
+#0409 NOP                 
+<span>DIV (J3):</span>
+#0410 cond3b -&gt; tmpA sign  <span>Entry for FDIV/FDIVR</span>
+#0411 return if tmpA:tag ZERO
+#0412 tmpA:frac -&gt; sumreg:frac,sign,rnd
+#0413 tmpB:frac -&gt; Breg   
+#0414 1L div -&gt; sum shift ctrl
+#0415 #63 -&gt; loopcounter  
+#0416 adder: sumreg:sign,frac, loop
+#0417 adder: sumreg:sign,frac, sign -&gt; sumReg2
+#0418 set sumShift        
+#0419 adder: sumreg:sign,frac, sign -&gt; sumReg1
+#0420 adder: sumreg:sign,frac, mode mN
+#0421 sumreg nonzero -&gt; sticky
+#0422 quotient -&gt; sumreg:frac
+#0423 jmp #0427 if reg bit 63
+#0424 shift 1 sumreg:frac,rnd L
+#0425 shift L -&gt; sumreg:frac,rnd
+#0426 expAdj--            
+#0427 call ADJUST_PRECISION if not FBLD/FBSTP <span>Skip bit</span>
+#0428 sumreg:frac -&gt; tmpA:frac
+#0429 expconst 0x3fff     
+#0430 tmpB:exp -&gt; Breg    
+#0431 adder: tmpA:exp - Breg cin=0
+#0432 expConst -&gt; Breg    
+#0433 adder: sumreg:frac + Breg cin=0
+#0434 expAdj -&gt; Breg      
+#0435 adder: sumreg:frac + Breg cin=0
+#0436 sumreg:frac -&gt; expConv
+#0437 sumreg:frac -&gt; tmpA:exp
+#0438 return               <span>end of FDIV</span>
+<span>STORE_SPECIAL (J8):</span>
+#0439 expAdj--             <span>FSTP, FST: store special</span>
+#0440 jmp STORE if not X0X XXXXXXXX <span>store to mem: J10</span>
+#0441 tmpA:exp -&gt; tmpC    
+#0442 jmp #0452 if tmpA:tag SPECIAL
+#0443 jmp #0454 if not tmpA:tag ZERO
+#0444 jmp #0447 if tmpA sign
+#0445 zero -&gt; sumreg:frac 
+#0446 jmp J9               <span>store and exit</span>
+#0447 high bit -&gt; sumreg:frac
+#0448 jmp J9 if not not cond 07 or 1XX XXXXXXXX
+#0449 shift sumreg:frac R 4 bytes, 0 bits
+#0450 shift R -&gt; sumreg:frac
+#0451 jmp J9               <span>store and exit</span>
+#0452 tmpA:exp -&gt; sumreg:frac
+#0453 jmp #0463 if not Sum register is zero
+#0454 tmpA:frac -&gt; sumreg:frac,sign,rnd
+#0455 call ADJUST_PRECISION
+#0456 sumreg:frac -&gt; tmpA:frac
+#0457 expAdj -&gt; Breg      
+#0458 adder: tmpA:exp + Breg cin=0
+#0459 sumreg:frac -&gt; expConv
+#0460 expConv -&gt; tmpC     
+#0461 jmp #0483 if not tmpA top bit <span>to #499</span>
+#0462 jmp #0484 if not exp normal
+#0463 shift tmpA:frac L 0 bytes, 1 bits
+#0464 shift L -&gt; tmpA:frac
+#0465 jmp #0474 if not not cond 07 or 1XX XXXXXXXX
+#0466 shift tmpA:frac R 5 bytes, 1 bits
+#0467 shift R -&gt; sumreg:frac
+#0468 shift tmpC L 0 bytes, 7 bits
+#0469 shift L -&gt; tmpA:exp 
+#0470 tmpA:sign,exp -&gt; tmpC
+#0471 shift tmpC L 2 bytes, 0 bits
+#0472 sumreg -&gt; sumreg:frac
+#0473 jmp J9               <span>store and exit</span>
+#0474 shift tmpA:frac R 1 bytes, 4 bits
+#0475 shift R -&gt; sumreg:frac
+#0476 shift tmpC L 0 bytes, 4 bits
+#0477 shift L -&gt; tmpA:exp 
+#0478 tmpA:sign,exp -&gt; tmpC
+#0479 shift tmpC L 6 bytes, 0 bits
+#0480 sumreg -&gt; sumreg:frac
+#0481 jmp J9               <span>store and exit</span>
+#0482 jmp #0463           
+#0483 jmp #0499           
+#0484 update overflow/underflow exceptions
+#0485 jmp #0499 if not neg
+#0486 jmp #0498 if intr   
+#0487 except:precision    
+#0488 NaN -&gt; tmpA:exp     
+#0489 tmpA:exp -&gt; tmpC    
+#0490 zero -&gt; tmpA:frac   
+#0491 jmp #0465 if not round chop
+#0492 1 -&gt; Breg           
+#0493 adder: tmpA:exp - Breg cin=1
+#0494 sumreg:frac -&gt; tmpC 
+#0495 adder: zero - Breg cin=1
+#0496 sumreg:frac -&gt; tmpA:frac
+#0497 jmp #0482           
+#0498 RNI                 
+#0499 expconst 0x3f81     
+#0500 sumreg:frac -&gt; Breg 
+#0501 expConst -&gt; tmpC    
+#0502 adder: tmpC - Breg cin=1
+#0503 jmp #0513 if not tmpA top bit
+#0504 jmp #0498 if intr   
+#0505 call CREATE_DENORM  
+#0506 adder: zero + Breg cin=0, roundmode
+#0507 call ADJUST_PRECISION
+#0508 sumreg:frac -&gt; tmpA:frac
+#0509 1 -&gt; tmpC           
+#0510 jmp #0482 if reg bit 63
+#0511 zero -&gt; tmpC        
+#0512 jmp #0482           
+#0513 jmp #0519 if adder pos
+#0514 except:invalid      
+#0515 jmp #0498 if intr   
+#0516 NaN -&gt; tmpA         
+#0517 tmpA:exp -&gt; tmpC    
+#0518 jmp #0512           
+#0519 update overflow/underflow exceptions
+#0520 jmp #0504            <span>end of J8</span>
+#0521 NOP                 
+<span>CREATE_DENORM (J20):</span>
+#0522 sumreg:frac -&gt; expConv <span>Create denorm</span>
+#0523 sumreg:frac -&gt; shiftcount <span>number of bits to shift</span>
+#0524 jmp #0528 if exponent[6:14] != 0 <span>Jump if &lt; 64</span>
+#0525 zero -&gt; Breg         <span>No bits left, use zero</span>
+#0526 shift tmpA:frac L 0 bytes, 0 bits <span>Run through shifter?</span>
+#0527 jmp #0532           
+#0528 shift tmpA:frac R count byte bit <span>Shift right by the specified amount</span>
+#0529 shift R -&gt; Breg      <span>Result to Breg</span>
+#0530 shift tmpA:frac L ~count byte bit <span>Now shift back for sticky test</span>
+#0531 NOP                 
+#0532 rounding(h) -&gt; Breg[grs]
+#0533 return              
+<span>STORE (J10):</span>
+#0534 jmp #0550 if tmpA:tag SPECIAL <span>path for FNOP, FST, FSTP</span>
+#0535 expconst 0x400e/401e/403e
+#0536 jmp #0539 if not tmpA:tag ZERO
+#0537 zero -&gt; sumreg:frac 
+#0538 jmp J9              
+#0539 jmp #0550 if not tmpA top bit
+#0540 expConst -&gt; sumreg:frac
+#0541 tmpA:exp -&gt; Breg    
+#0542 adder: sumreg:frac - Breg cin=1
+#0543 expconst 0x403e     
+#0544 jmp #0550 if not adder pos
+#0545 jmp #0561 if not Sum register is zero
+#0546 shift tmpA:frac L 0 bytes, 1 bits
+#0547 shift L -&gt; sumreg:frac
+#0548 jmp #0550 if not Sum register is zero
+#0549 jmp #0553 if tmpA sign
+#0550 except:invalid      
+#0551 jmp #0553 if not intr
+#0552 RNI                 
+#0553 high bit -&gt; sumreg:frac
+#0554 jmp #0558 if FADD FCOM FCOMP FCOMPP FDIV FDIVR FFREE FLD FMUL FST FSTP FSUB FSUBR FXCH
+#0555 jmp J9 if not not cond 07 or 1XX XXXXXXXX
+#0556 shift sumreg:frac R 4 bytes, 0 bits
+#0557 jmp #0559           
+#0558 shift sumreg:frac R 6 bytes, 0 bits
+#0559 shift R -&gt; sumreg:frac
+#0560 jmp J9              
+#0561 expConst -&gt; sumreg:frac
+#0562 adder: sumreg:frac - Breg cin=1
+#0563 sumreg:frac -&gt; shiftcount
+#0564 expconst 0x3ffe     
+#0565 sumreg:frac -&gt; expConv
+#0566 expConst -&gt; sumreg:frac
+#0567 adder: sumreg:frac - Breg cin=1
+#0568 jmp #0582 if not adder pos
+#0569 zero -&gt; sumreg:frac 
+#0570 shift tmpA:frac L 0 bytes, 0 bits
+#0571 jmp #0586           
+#0572 jmp #0549 if reg bit 63
+#0573 jmp #0578           
+#0574 shift sumreg:frac L 4 bytes, 1 bits
+#0575 shift L -&gt; sumreg:frac,sign
+#0576 jmp #0549 if sumreg[64]
+#0577 tmpA:frac -&gt; sumreg:frac
+#0578 jmp #0581 if not tmpA sign
+#0579 sumreg:frac -&gt; Breg 
+#0580 adder: zero - Breg cin=1
+#0581 jmp J9               <span>exit via J9</span>
+#0582 shift tmpA:frac R count byte bit
+#0583 shift R -&gt; sumreg:frac
+#0584 shift tmpA:frac L ~count byte bit sticky
+#0585 NOP                 
+#0586 rounding(h) -&gt; sumreg[grs]
+#0587 NOP                 
+#0588 jmp #0578 if not round up, update CC1
+#0589 adder: sumreg:frac + 0 cin=1
+#0590 sumreg:frac -&gt; tmpA:frac
+#0591 jmp #0574 if not cond 07 or 1XX XXXXXXXX
+#0592 jmp #0572 if not FADD FCOM FCOMP FCOMPP FDIV FDIVR FFREE FLD FMUL FST FSTP FSUB FSUBR FXCH
+#0593 shift sumreg:frac L 6 bytes, 1 bits
+#0594 jmp #0575            <span>end of J10</span>
+#0595 NOP                 
+#0596 NOP                 
+<span>FSTP:</span>
+#0597 expconst 0x3ffe     
+#0598 st(0) -&gt; tmpA       
+#0599 jmp #0602 if not tmpA:tag ZERO
+#0600 zero -&gt; sumreg:frac 
+#0601 jmp J9              
+#0602 jmp #0616 if tmp anomalous
+#0603 jmp #0616 if not tmpA top bit
+#0604 high bit -&gt; tmpB:frac
+#0605 expConst -&gt; tmpB:sign,exp
+#0606 tmpA sign -&gt; tmpB sign
+#0607 call ADD/SUB        
+#0608 expconst 0x403a     
+#0609 constant -&gt; tmpB:frac
+#0610 expConst -&gt; tmpB:sign,exp
+#0611 call DIV            
+#0612 expconst 0x3fff     
+#0613 expConst -&gt; Breg    
+#0614 adder: tmpA:exp - Breg cin=1
+#0615 jmp #0620 if not adder pos
+#0616 except:invalid      
+#0617 NaN -&gt; tmpA:sign,exp
+#0618 jmp J9 if not intr  
+#0619 RNI                 
+#0620 sumreg:frac -&gt; Breg 
+#0621 adder: zero - Breg cin=0
+#0622 sumreg:frac -&gt; shiftcount
+#0623 shift tmpA:frac R count byte bit
+#0624 #15 -&gt; loopcounter  
+#0625 shift R -&gt; tmpB:frac
+#0626 shift tmpB:frac R 0 bytes, 2 bits
+#0627 shift R -&gt; Breg/rnd 
+#0628 adder: tmpB:frac + Breg cin=0, roundmode
+#0629 shift sumreg:sign,frac R 7 bytes, 5 bits
+#0630 shift R -&gt; tmpA:frac
+#0631 shift sumreg:frac,rnd L 0 bytes, 3 bits
+#0632 shift L -&gt; tmpB:frac
+#0633 shift tmpB:frac R 0 bytes, 2 bits
+#0634 shift R -&gt; Breg/rnd 
+#0635 adder: tmpB:frac + Breg cin=0
+#0636 shift sumreg:frac,rnd L 0 bytes, 3 bits
+#0637 shift L -&gt; tmpB:frac
+#0638 shift tmpA:frac L 0 bytes, 4 bits
+#0639 shift L -&gt; Breg     
+#0640 shift sumreg:sign,frac R 7 bytes, 5 bits
+#0641 adder: shift R + Breg cin=0
+#0642 sumreg:frac -&gt; tmpA:exp
+#0643 zero -&gt; sumreg:frac 
+#0644 shift sumreg:frac L 0 bytes, 4 bits
+#0645 shift L -&gt; tmpA:frac
+#0646 shift tmpB:frac R 0 bytes, 2 bits
+#0647 shift R -&gt; Breg     
+#0648 adder: tmpB:frac + Breg cin=0
+#0649 shift sumreg:frac L 0 bytes, 3 bits
+#0650 shift L -&gt; tmpB:frac
+#0651 shift sumreg:sign,frac R 7 bytes, 5 bits
+#0652 shift R -&gt; Breg     
+#0653 adder: tmpA:frac + Breg cin=0
+#0654 jmp #0644 if not const latch zero <span>end of FSTP or fall through to J9</span>
+<span>J9:</span>
+#0655 jmp #0658 if not pop at end <span>common</span>
+#0656 empty -&gt; SP(0) tag  
+#0657 stackPtr++          
+#0658 shift sumreg:frac R 2 bytes, 0 bits
+#0659 shift R -&gt; tmpA:frac
+#0660 shift sumreg:frac R 4 bytes, 0 bits
+#0661 call J9 if not      
+#0662 sumreg:frac -&gt; biu  
+#0663 jmp #0671 if FADD FCOM FCOMP FCOMPP FDIV FDIVR FFREE FLD FMUL FST FSTP FSUB FSUBR FXCH
+#0664 tmpA:frac -&gt; biu    
+#0665 jmp #0671 if not cond 07 or 1XX XXXXXXXX
+#0666 shift R -&gt; biu      
+#0667 shift sumreg:frac R 6 bytes, 0 bits
+#0668 shift R -&gt; biu      
+#0669 jmp #0671 if not FLD/FSTP temp-real or BCD
+#0670 tmpA:sign,exp -&gt; biu
+#0671 RNI                  <span>end of J9</span>
+#0672 NOP                 
+#0673 NOP                 
+#0674 NOP                 
+<span>FLD80_FRESTOR:</span>
+#0675 #7 -&gt; loopcounter   
+#0676 0 -&gt; flag           
+#0677 biu -&gt; sumreg:frac  
+#0678 st(0) -&gt; tmpA       
+#0679 shift biu L 2 bytes, 0 bits
+#0680 sumreg -&gt; sumreg:frac
+#0681 shift biu L 4 bytes, 0 bits
+#0682 sumreg -&gt; sumreg:frac
+#0683 jmp #0691 if const latch zero
+#0684 shift biu L 6 bytes, 0 bits
+#0685 sumreg -&gt; tmpA:frac  <span>loop back</span>
+#0686 biu -&gt; tmpA:sign,exp
+#0687 tmpA -&gt; st(0)       
+#0688 stackPtr++          
+#0689 jmp #0677 if not flag
+#0690 RNI: no interrupts  
+#0691 shift biu L 6 bytes, 0 bits <span>do something before loop</span>
+#0692 set sumShift, clear MFlatch
+#0693 1 -&gt; flag           
+#0694 jmp #0685            <span>end of FRESTOR</span>
+<span>FST80_FNSAVE:</span>
+#0695 #7 -&gt; loopcounter   
+#0696 NOP                 
+#0697 st(0) -&gt; tmpA       
+#0698 tmpA:frac -&gt; biu    
+#0699 shift tmpA:frac R 2 bytes, 0 bits
+#0700 shift R -&gt; biu      
+#0701 shift tmpA:frac R 4 bytes, 0 bits
+#0702 shift R -&gt; biu      
+#0703 shift tmpA:frac R 6 bytes, 0 bits
+#0704 shift R -&gt; biu      
+#0705 stackPtr++          
+#0706 tmpA:sign,exp -&gt; biu
+#0707 jmp #0697 if not const latch zero
+#0708 RNI: no interrupts   <span>special RNI for FNSAVE?</span>
+#0709 NOP                 
+<span>FRNDINT:</span>
+#0710 st(0) -&gt; tmpA       
+#0711 jmp #0720 if not tmp anomalous
+#0712 call SPECIAL_VAL if tmpA:tag SPECIAL <span>handle special</span>
+#0713 jmp #0720 if not tmp anomalous
+#0714 jmp #0737 if flag   
+#0715 jmp #0717 if tmpA:tag SPECIAL
+#0716 NaN -&gt; tmpA         
+#0717 except:invalid      
+#0718 jmp #0737 if intr   
+#0719 jmp #0736           
+#0720 expconst 0x403e     
+#0721 call J18 if not tmpA top bit
+#0722 expConst -&gt; tmpC    
+#0723 tmpA:exp -&gt; Breg    
+#0724 adder: tmpC - Breg cin=1
+#0725 jmp #0736 if not adder pos
+#0726 call CREATE_DENORM  
+#0727 adder: zero + Breg cin=0, roundmode
+#0728 tmpA sign -&gt; sign latch
+#0729 jmp #0731 if not round up, update CC1
+#0730 adder: sumreg:frac + 0 cin=1
+#0731 jmp #0738 if exponent[6:14] != 0
+#0732 expconst 0x3fff     
+#0733 jmp #0746 if not Sum register is zero
+#0734 zero -&gt; tmpA        
+#0735 sign latch -&gt; tmpA sign
+#0736 tmpA -&gt; st(0)       
+#0737 RNI                 
+#0738 shift sumreg:sign,frac L count byte bit
+#0739 shift L -&gt; sumreg:frac,sign
+#0740 shift L -&gt; tmpA:frac
+#0741 jmp #0736 if not sumreg[64]
+#0742 adder: tmpA:exp + 0 cin=1
+#0743 sumreg:frac -&gt; tmpA:exp
+#0744 high bit -&gt; tmpA:frac
+#0745 jmp #0736           
+#0746 expConst -&gt; tmpA:exp
+#0747 jmp #0744            <span>end of FRNDINT</span>
+<span>FSCALE:</span>
+#0748 st(0) -&gt; tmpA        <span>value</span>
+#0749 jmp #0776 if tmpA:tag ZERO <span>bail if 0</span>
+#0750 stackPtr++          
+#0751 st(0) -&gt; tmpB        <span>scale</span>
+#0752 stackPtr--          
+#0753 jmp #0776 if tmpB:tag ZERO <span>bail if 0</span>
+#0754 expconst 0x403e      <span>const 403e: exp shift to convert to int</span>
+#0755 jmp #0763 if not tmp anomalous
+#0756 call SPECIAL_TMPS    <span>special handling</span>
+#0757 jmp #0762 if flag   
+#0758 jmp #0761 if not tmpB:tag SPECIAL
+#0759 except:invalid       <span>invalid exception, use NaN</span>
+#0760 NaN -&gt; tmpA         
+#0761 jmp #0776 if intr   
+#0762 jmp #0775 if expConv[0] <span>return tmpA if expConv set, otherwise continue</span>
+#0763 tmpB:exp -&gt; Breg     <span>normal path</span>
+#0764 tmpB:sign,exp -&gt; expConv
+#0765 expConst -&gt; tmpC     <span>const 403e</span>
+#0766 adder: tmpC - Breg cin=1 <span>get relative exp for scale value to conv to int</span>
+#0767 sumreg:frac -&gt; shiftcount
+#0768 shift tmpB:frac R count byte bit
+#0769 shift R -&gt; Breg      <span>Breg holds integer shift amount</span>
+#0770 jmp #0777 if neg    
+#0771 adder: tmpA:exp + Breg cin=0 <span>Add the shift to the exponent</span>
+#0772 sumreg:frac -&gt; expConv
+#0773 sumreg:frac -&gt; tmpA:exp
+#0774 call NONNORMAL_RESULT if not exp normal <span>call on overflow</span>
+#0775 tmpA -&gt; st(0)       
+#0776 RNI                 
+#0777 adder: tmpA:exp - Breg cin=1
+#0778 jmp #0772            <span>end of FSCALE</span>
+<span>J18:</span>
+#0779 jmp #0799 if tmpA:tag SPECIAL <span>sub for FRNDINT, FTST</span>
+#0780 tmpA:frac -&gt; sumreg:frac
+#0781 jmp #0785 if not Sum register is zero
+#0782 zero -&gt; tmpA:exp    
+#0783 zero -&gt; tmpA tag    
+#0784 return              
+#0785 jmp #0787 if not compare instruction
+#0786 except:denorm       
+#0787 call J21            
+#0788 adder: tmpA:exp - Breg cin=0
+#0789 jmp #0795 if adder pos
+#0790 adder: sumreg:frac + Breg cin=0
+#0791 sumreg:frac -&gt; shiftcount
+#0792 shift tmpA:frac L count byte bit
+#0793 1 -&gt; tmpA:exp       
+#0794 jmp #0797           
+#0795 adder: sumreg:frac + 0 cin=1
+#0796 sumreg:frac -&gt; tmpA:exp
+#0797 shift L -&gt; tmpA:frac
+#0798 return              
+#0799 high bit -&gt; tmpA:frac
+#0800 return               <span>end of J18</span>
+<span>J21:</span>
+#0801 lzcount -&gt; shiftcountH <span>common subroutine</span>
+#0802 shift sumreg:frac,rnd L count byte
+#0803 shift L -&gt; sumreg:frac,rnd
+#0804 lzcount -&gt; shiftcountL
+#0805 shift sumreg:frac,rnd L count bit
+#0806 shiftcount -&gt; Breg  
+#0807 return               <span>end of J21</span>
+<span>FCOM,FCOMP,FCOMPP:</span>
+#0808 call MEM_OP if mem op
+#0809 jmp #0813 if mem op  <span>load source from memory of stack</span>
+#0810 st(i) -&gt; tmpB       
+#0811 jmp #0813           
+<span>FTST:</span>
+#0812 zero -&gt; tmpB         <span>source is 0</span>
+#0813 st(0) -&gt; tmpA        <span>also FCOM, FCOMP, FCOMPP</span>
+#0814 1 -&gt; CC2 (inv?)     
+#0815 jmp #0824 if not tmp anomalous
+#0816 call SPECIAL_TMPS   
+#0817 jmp #0823 if flag   
+#0818 jmp #0824 if affine ∞
+#0819 jmp #0821 if not tmpA:tag SPECIAL
+#0820 jmp #0843 if tmpB:tag SPECIAL
+#0821 except:invalid      
+#0822 jmp #0849           
+#0823 jmp #0849 if expConv[0]
+#0824 call J18 if not tmpA top bit
+#0825 xchg tmp            
+#0826 call J18 if not tmpA top bit
+#0827 xchg tmp            
+#0828 jmp #0830 if not tmpA:tag ZERO
+#0829 jmp #0843 if tmpB:tag ZERO
+#0830 jmp #0833 if not sign mismatch
+#0831 jmp #0847 if not tmpA sign
+#0832 jmp #0845           
+#0833 jmp #0835 if not tmpA sign
+#0834 xchg tmp            
+#0835 tmpB:exp -&gt; Breg    
+#0836 adder: tmpA:exp - Breg cin=1
+#0837 jmp #0845 if not adder pos
+#0838 jmp #0847 if not Sum register is zero
+#0839 tmpB:frac -&gt; Breg   
+#0840 adder: tmpA:frac - Breg cin=1
+#0841 jmp #0845 if not adder pos
+#0842 jmp #0847 if not Sum register is zero
+#0843 01 (=) -&gt; CC03      
+#0844 jmp #0851           
+#0845 10 (&lt;) -&gt; CC03      
+#0846 jmp #0851           
+#0847 00 (&gt;) -&gt; CC03      
+#0848 jmp #0851           
+#0849 11 (?) -&gt; CC03      
+#0850 0 -&gt; CC2 (inv?)     
+#0851 jmp #0858 if intr    <span>Can create I, D exceptions</span>
+#0852 jmp #0855 if not pop at end <span>handle pop at end</span>
+#0853 empty -&gt; SP(0) tag  
+#0854 stackPtr++           <span>second pop for FCOMPP</span>
+#0855 jmp #0858 if not reverse bit <span>handle reverse</span>
+#0856 empty -&gt; SP(0) tag  
+#0857 stackPtr++           <span>pop for FCOMP, FCOMPP</span>
+#0858 RNI                  <span>end of FTST</span>
+<span>J14:</span>
+#0859 1L divY -&gt; sum shift ctrl <span>common subroutine: FPATAN</span>
+#0860 #63 -&gt; loopcounter  
+#0861 adder: sumreg:sign,frac,rnd, loop
+#0862 adder: sumreg:sign,frac, sign -&gt; sumReg2
+#0863 adder: sumreg:sign,frac, sign -&gt; sumReg1
+#0864 set sumShift        
+#0865 adder: sumreg:sign,frac, sign -&gt; sumReg0
+#0866 quotient -&gt; sumreg:frac,sign
+#0867 return              
+<span>J19:</span>
+#0868 expconst 0x3fff      <span>common subroutine</span>
+#0869 expConst -&gt; Breg/rnd
+#0870 adder: tmpA:exp - Breg cin=1, roundmode
+#0871 0 -&gt; tmpB sign      
+#0872 jmp #0876 if adder pos
+#0873 sumreg:frac -&gt; Breg 
+#0874 adder: zero - Breg cin=1
+#0875 1 -&gt; tmpB sign      
+#0876 jmp #0885 if Sum register is zero
+#0877 call J21            
+#0878 shift L -&gt; tmpB:frac
+#0879 expConst -&gt; tmpA:exp
+#0880 expconst 0x403e     
+#0881 expConst -&gt; tmpB:exp
+#0882 adder: tmpB:exp - Breg cin=1
+#0883 sumreg:frac -&gt; tmpB:exp
+#0884 return              
+#0885 zero -&gt; tmpB        
+#0886 return               <span>end of J19</span>
+#0887 except:invalid       <span>more FCHS, FABS</span>
+#0888 jmp #0891 if intr   
+#0889 jmp #0891 if not tmpA/B empty
+#0890 NaN -&gt; st(0)        
+#0891 RNI                 
+<span>FCHS,FABS:</span>
+#0892 st(0) -&gt; tmpA       
+#0893 jmp #0887 if tmpA:tag empty
+#0894 tmpA sign -&gt; sign latch
+#0895 0 -&gt; tmpA sign      
+#0896 jmp #0898 if op&amp;1   
+#0897 !sign latch -&gt; tmpA sign
+#0898 tmpA -&gt; st(0)       
+#0899 RNI                  <span>end of FCHS, FABS</span>
+<span>F2XM1:</span>
+#0900 st(0) -&gt; tmpA       
+#0901 expconst 0x3ff0     
+#0902 jmp #0923 if tmpA:tag ZERO
+#0903 expConst -&gt; Breg    
+#0904 adder: tmpA:exp - Breg cin=1
+#0905 except:precision    
+#0906 tmpA:frac -&gt; tmpC   
+#0907 jmp #0912 if not adder pos
+#0908 sumreg:frac -&gt; loopcounter
+#0909 jmp #0924 if not Sum register is zero
+#0910 1 -&gt; flag           
+#0911 jmp #0924           
+#0912 expconst 0x3fff     
+#0913 tmpA:exp -&gt; Breg    
+#0914 expConst -&gt; tmpB:sign,exp
+#0915 adder: tmpB:exp - Breg cin=1
+#0916 sumreg:frac -&gt; expConv
+#0917 sumreg:frac -&gt; shiftcount
+#0918 jmp #0950 if exponent[6:14] != 0
+#0919 constant -&gt; tmpB:frac
+#0920 call DIV            
+#0921 call NONNORMAL_RESULT if not exp normal
+#0922 tmpA -&gt; st(0)       
+#0923 RNI                 
+#0924 expconst 0x3ffe     
+#0925 tmpA:exp -&gt; Breg    
+#0926 expConst -&gt; tmpB:frac
+#0927 adder: tmpB:frac - Breg cin=1
+#0928 jmp #0933 if not Sum register is zero
+#0929 jmp #0930 if not const latch zero
+#0930 shift tmpA:frac L 0 bytes, 1 bits
+#0931 expAdj++            
+#0932 shift L -&gt; tmpC     
+#0933 expconst 0x000f     
+#0934 log const -&gt; Breg/rnd
+#0935 adder: tmpC - Breg cin=1, roundmode
+#0936 adder sign -&gt; cordic, shl
+#0937 jmp #0947 if adder pos
+#0938 jmp #0948 if flag   
+#0939 expAdj++            
+#0940 jmp #0948           
+#0941 shift tmpC L 0 bytes, 1 bits
+#0942 shift L -&gt; tmpC     
+#0943 log const -&gt; Breg/rnd
+#0944 adder: tmpC - Breg cin=1, roundmode
+#0945 adder sign -&gt; cordic, shl
+#0946 jmp #0948 if not adder pos
+#0947 sumreg:frac,rnd -&gt; tmpC
+#0948 jmp #0941 if not const latch zero
+#0949 expConst -&gt; shiftcount
+#0950 tmpC -&gt; tmpB:frac   
+#0951 tmpC -&gt; Breg/rnd    
+#0952 special -&gt; tmpB tag 
+#0953 0 -&gt; constSel       
+#0954 call SQUARE         
+#0955 constant -&gt; tmpB:frac
+#0956 sumreg:frac,rnd -&gt; Breg/rnd
+#0957 1 -&gt; constSel       
+#0958 call SQUARE         
+#0959 shift sumreg:frac R 0 bytes, 2 bits
+#0960 shift R -&gt; sumreg:frac
+#0961 shift sumreg:frac R count byte bit
+#0962 shift R -&gt; Breg/rnd 
+#0963 adder: tmpC - Breg cin=1, roundmode
+#0964 shift sumreg:frac R count byte bit
+#0965 shift R -&gt; sumreg:frac,rnd
+#0966 shift sumreg:frac,rnd R 0 bytes, 1 bits
+#0967 shift R -&gt; Breg/rnd 
+#0968 constant -&gt; sumreg:frac,rnd
+#0969 110 -&gt; sumreg[grs]  
+#0970 adder: sumreg:frac,rnd - Breg cin=1, roundmode
+#0971 sumreg:frac,rnd -&gt; Breg/rnd
+#0972 tmpC -&gt; sumreg:frac,rnd
+#0973 call J14            
+#0974 shiftcount -&gt; loopcounter
+#0975 jmp #0979 if not cordic[0]
+#0976 shift sumreg:sign,frac,rnd R loopcount
+#0977 shift R -&gt; Breg/rnd, 1 -&gt; bit63
+#0978 adder: sumreg:sign,frac,rnd + Breg cin=0, roundmode
+#0979 cordic shr          
+#0980 shift sumreg:sign,frac,rnd R 0 bytes, 1 bits
+#0981 jmp #0984 if cordic==0
+#0982 shift R -&gt; sumreg:frac,rnd
+#0983 jmp #0975 if not const latch zero
+#0984 jmp #0988 if reg bit 63
+#0985 shift sumreg:frac,rnd L 0 bytes, 1 bits
+#0986 shift L -&gt; sumreg:frac,rnd
+#0987 expAdj++            
+#0988 zero -&gt; Breg/rnd    
+#0989 100 -&gt; Breg[grs]    
+#0990 adder: sumreg:sign,frac,rnd + Breg cin=0, roundmode
+#0991 jmp #0995 if not sumreg[64]
+#0992 shift sumreg:sign,frac,rnd R 0 bytes, 1 bits
+#0993 shift R -&gt; sumreg:frac,rnd
+#0994 expAdj--            
+#0995 sumreg:frac -&gt; tmpA:frac
+#0996 expAdj -&gt; Breg      
+#0997 adder: tmpA:exp - Breg cin=1
+#0998 adder: sumreg:frac + 0 cin=1
+#0999 sumreg:frac -&gt; tmpA:exp
+#1000 tmpA -&gt; st(0)       
+#1001 RNI                  <span>end of F2XM1</span>
+#1002 NOP                 
+<span>FLD1,FLDL2T,FLD2E,FLDPI:</span>
+#1003 expconst 0x3fff     
+#1004 expConst -&gt; sumreg:frac
+#1005 jmp #1007 if not op&amp;1
+#1006 adder: sumreg:frac + 0 cin=1
+#1007 jmp #1013           
+<span>FLDLG2,FLDLN2:</span>
+#1008 expconst 0x3ffe     
+#1009 zero -&gt; Breg        
+#1010 expConst -&gt; sumreg:frac
+#1011 jmp #1013 if op&amp;1   
+#1012 adder: sumreg:frac - Breg cin=0
+#1013 sumreg:frac -&gt; tmpA:sign,exp
+#1014 constant -&gt; tmpA:frac
+#1015 stackPtr--           <span>FLDZ jump</span>
+#1016 stack overflow?     
+#1017 jmp #1022 if tmp anomalous
+#1018 tmpA -&gt; st(0)       
+#1019 RNI                  <span>an exit for FLD1, ..., FLDLN2</span>
+<span>FLDZ:</span>
+#1020 zero -&gt; tmpA        
+#1021 jmp #1015           
+<span>TRANS_ERROR:</span>
+#1022 except:invalid       <span>stack overflow path</span>
+#1023 jmp #1026 if intr   
+#1024 NaN -&gt; st(0)        
+#1025 RNI                 
+#1026 stackPtr++          
+#1027 RNI                  <span>end of FLD1, ..., FLDLN2</span>
+<span>FEXTRACT:</span>
+#1028 st(0) -&gt; tmpA       
+#1029 stackPtr--          
+#1030 stack overflow?     
+#1031 jmp #1022 if tmp anomalous
+#1032 tmpA -&gt; tmpB        
+#1033 call J19 if not tmpA:tag ZERO
+#1034 tmpA -&gt; st(0)       
+#1035 stackPtr++          
+#1036 tmpB -&gt; st(0)       
+#1037 stackPtr--          
+#1038 RNI                  <span>end of FEXTRACT</span>
+<span>FPTAN:</span>
+#1039 st(0) -&gt; tmpA       
+#1040 stackPtr--          
+#1041 stack overflow?     
+#1042 jmp #1022 if tmp anomalous
+#1043 jmp #1045 if tmpA:tag ZERO
+#1044 except:precision    
+#1045 expconst 0x3ff0     
+#1046 adder: tmpA:exp + 0 cin=1
+#1047 expConst -&gt; Breg    
+#1048 adder: sumreg:frac - Breg cin=1
+#1049 jmp #1061 if adder pos
+#1050 expconst 0x3fff     
+#1051 tmpA:exp -&gt; Breg    
+#1052 expConst -&gt; tmpB:frac
+#1053 adder: tmpB:frac - Breg cin=1
+#1054 sumreg:frac -&gt; expConv
+#1055 sumreg:frac -&gt; shiftcount
+#1056 jmp #1082 if exponent[6:14] != 0
+#1057 high bit -&gt; tmpB:frac
+#1058 expConst -&gt; tmpB:sign,exp
+#1059 tmpB -&gt; st(0)       
+#1060 RNI                 
+#1061 expconst 0x0010     
+#1062 sumreg:frac -&gt; loopcounter
+#1063 tmpA:frac -&gt; tmpC   
+#1064 trig const -&gt; Breg/rnd
+#1065 adder: tmpC - Breg cin=1, roundmode
+#1066 adder sign -&gt; cordic, shl
+#1067 jmp #1079 if not adder pos
+#1068 sumreg:frac,rnd -&gt; tmpC
+#1069 adder: tmpA:exp + 0 cin=1
+#1070 sumreg:frac -&gt; tmpA:exp
+#1071 jmp #1079           
+#1072 shift tmpC L 0 bytes, 1 bits
+#1073 shift L -&gt; tmpC     
+#1074 trig const -&gt; Breg/rnd
+#1075 adder: tmpC - Breg cin=1, roundmode
+#1076 adder sign -&gt; cordic, shl
+#1077 jmp #1079 if not adder pos
+#1078 sumreg:frac,rnd -&gt; tmpC
+#1079 jmp #1072 if not const latch zero
+#1080 tmpC -&gt; tmpA:frac   
+#1081 expConst -&gt; shiftcount
+#1082 tmpA:frac -&gt; tmpB:frac
+#1083 tmpA:frac -&gt; Breg   
+#1084 call SQUARE         
+#1085 shift sumreg:frac R count byte bit
+#1086 shift R -&gt; sumreg:frac
+#1087 shift sumreg:frac R count byte bit
+#1088 shift R -&gt; Breg     
+#1089 NaN -&gt; tmpB:frac    
+#1090 adder: tmpB:frac - Breg cin=0
+#1091 sumreg:frac -&gt; tmpB:frac
+#1092 shift tmpA:frac R 0 bytes, 1 bits
+#1093 shift R -&gt; Breg/rnd 
+#1094 adder: tmpA:frac + Breg cin=0, roundmode
+#1095 sumreg:sign,frac,rnd -&gt; tmpC
+#1096 expconst 0x3ff0     
+#1097 expConst -&gt; Breg    
+#1098 adder: tmpA:exp - Breg cin=1
+#1099 jmp #1118 if not adder pos
+#1100 shift tmpC R 0 bytes, 1 bits
+#1101 #15 -&gt; loopcounter  
+#1102 shift R -&gt; tmpC     
+#1103 jmp #1113 if not cordic[0]
+#1104 shift tmpC R loopcount
+#1105 tmpC -&gt; Breg/rnd    
+#1106 adder: tmpB:frac + Breg cin=0, roundmode
+#1107 sumreg:sign,frac,rnd -&gt; tmpC
+#1108 shift R -&gt; sumreg:frac,rnd
+#1109 shift sumreg:frac,rnd R loopcount
+#1110 shift R -&gt; Breg/rnd 
+#1111 adder: tmpB:frac - Breg cin=1, roundmode
+#1112 sumreg:frac,rnd -&gt; tmpB:frac
+#1113 cordic shr          
+#1114 shift tmpC R 0 bytes, 1 bits
+#1115 jmp #1118 if cordic==0
+#1116 shift R -&gt; tmpC     
+#1117 jmp #1103 if not const latch zero
+#1118 expconst 0x3fff     
+#1119 tmpB:frac -&gt; sumreg:frac
+#1120 jmp #1124 if reg bit 63
+#1121 expconst 0x3ffe     
+#1122 shift sumreg:frac L 0 bytes, 1 bits
+#1123 shift L -&gt; tmpB:frac
+#1124 expConst -&gt; tmpB:sign,exp
+#1125 tmpC -&gt; tmpA:frac   
+#1126 tmpC -&gt; sumreg:frac,sign
+#1127 jmp #1132 if not sumreg[64]
+#1128 shift tmpC R 0 bytes, 1 bits
+#1129 shift R -&gt; tmpA:frac
+#1130 adder: tmpA:exp + 0 cin=1
+#1131 sumreg:frac -&gt; tmpA:exp
+#1132 tmpB -&gt; st(0)       
+#1133 stackPtr++          
+#1134 tmpA -&gt; st(0)       
+#1135 stackPtr--          
+#1136 RNI                  <span>end of FPTAN</span>
+#1137 NOP                 
+<span>FPATAN:</span>
+#1138 st(0) -&gt; tmpB       
+#1139 empty -&gt; SP(0) tag  
+#1140 stackPtr++          
+#1141 st(0) -&gt; tmpA       
+#1142 jmp #1144 if tmpA:tag ZERO
+#1143 except:precision    
+#1144 tmpA:exp -&gt; Breg    
+#1145 adder: tmpB:exp - Breg cin=1
+#1146 expconst 0x000f     
+#1147 sumreg:frac -&gt; expConv
+#1148 sumreg:frac -&gt; Breg 
+#1149 sumreg:frac -&gt; shiftcount
+#1150 expConst -&gt; tmpC    
+#1151 adder: tmpC - Breg cin=1
+#1152 jmp #1161 if adder pos
+#1153 jmp #1157 if not exponent[6:14] != 0
+#1154 tmpA:frac -&gt; tmpC   
+#1155 shiftcount -&gt; tmpA:frac
+#1156 jmp #1172           
+#1157 call DIV            
+#1158 call NONNORMAL_RESULT if not exp normal
+#1159 tmpA -&gt; st(0)       
+#1160 RNI                 
+#1161 sumreg:frac -&gt; loopcounter
+#1162 tmpA:frac -&gt; tmpC   
+#1163 jmp #1165 if not Sum register is zero
+#1164 empty -&gt; tmpB tag   
+#1165 tmpB:frac -&gt; Breg/rnd
+#1166 adder: tmpC - Breg cin=1, roundmode
+#1167 adder sign -&gt; cordic, shl
+#1168 jmp #1177 if adder pos
+#1169 jmp #1189 if tmpB:tag VALID
+#1170 expAdj++            
+#1171 jmp #1189           
+#1172 jmp #1196           
+#1173 tmpB:frac -&gt; Breg/rnd
+#1174 adder: tmpC - Breg cin=1, roundmode
+#1175 adder sign -&gt; cordic, shl
+#1176 jmp #1189 if not adder pos
+#1177 shift tmpC R loopcount
+#1178 sumreg:frac,rnd -&gt; tmpC
+#1179 shift R -&gt; tmpA:frac
+#1180 shift tmpA:frac R loopcount
+#1181 tmpB:frac -&gt; Breg   
+#1182 100 -&gt; Breg[grs]    
+#1183 adder: shift R + Breg cin=0, roundmode
+#1184 sumreg:frac -&gt; tmpB:frac
+#1185 jmp #1189 if not sumreg[64]
+#1186 shift sumreg:sign,frac R 0 bytes, 1 bits
+#1187 shift R -&gt; tmpB:frac
+#1188 jmp #1191           
+#1189 shift tmpC L 0 bytes, 1 bits
+#1190 shift L -&gt; tmpC     
+#1191 jmp #1173 if not const latch zero
+#1192 shift tmpC R 0 bytes, 1 bits
+#1193 shift R -&gt; tmpC     
+#1194 shiftcount -&gt; tmpA:frac
+#1195 expConst -&gt; shiftcount
+#1196 expconst 0x3fff     
+#1197 tmpA:frac -&gt; Breg   
+#1198 expConst -&gt; tmpA:frac
+#1199 adder: tmpA:frac - Breg cin=1
+#1200 sumreg:frac -&gt; tmpA:exp
+#1201 tmpB:frac -&gt; Breg/rnd
+#1202 tmpC -&gt; sumreg:frac,rnd
+#1203 call J14            
+#1204 sumreg:frac -&gt; tmpB:frac
+#1205 sumreg:frac,rnd -&gt; tmpC
+#1206 shift sumreg:frac,rnd R 0 bytes, 1 bits
+#1207 sumreg:frac,rnd -&gt; Breg/rnd
+#1208 adder: shift R + Breg cin=0, roundmode
+#1209 tmpC -&gt; Breg/rnd    
+#1210 sumreg:sign,frac,rnd -&gt; tmpC
+#1211 special -&gt; tmpB tag 
+#1212 call SQUARE         
+#1213 shift sumreg:frac R count byte bit
+#1214 shift R -&gt; tmpB:frac
+#1215 shift tmpB:frac R count byte bit
+#1216 NaN -&gt; Breg/rnd     
+#1217 adder: shift R + Breg cin=0, roundmode
+#1218 sumreg:frac,rnd -&gt; Breg/rnd
+#1219 tmpC -&gt; sumreg:frac,sign,rnd
+#1220 call J14            
+#1221 shift sumreg:frac,rnd L 0 bytes, 1 bits
+#1222 shift L -&gt; tmpC     
+#1223 shiftcount -&gt; loopcounter
+#1224 jmp #1228 if not cordic[0]
+#1225 trig const -&gt; Breg/rnd
+#1226 adder: tmpC + Breg cin=0, roundmode
+#1227 sumreg:sign,frac,rnd -&gt; tmpC
+#1228 cordic shr          
+#1229 shift tmpC R 0 bytes, 1 bits
+#1230 jmp #1233 if cordic==0
+#1231 shift R -&gt; tmpC     
+#1232 jmp #1224 if not const latch zero
+#1233 tmpC -&gt; sumreg:frac,sign,rnd
+#1234 jmp #1238 if not sumreg[64]
+#1235 shift sumreg:sign,frac R 0 bytes, 1 bits
+#1236 shift R -&gt; sumreg:frac,sign,rnd
+#1237 expAdj--            
+#1238 jmp #1242 if reg bit 63
+#1239 shift sumreg:frac,rnd L 0 bytes, 1 bits
+#1240 shift L -&gt; sumreg:frac
+#1241 expAdj++            
+#1242 100 -&gt; Breg[grs]    
+#1243 zero -&gt; Breg        
+#1244 adder: sumreg:frac,rnd + Breg cin=0, roundmode
+#1245 jmp #1249 if not sumreg[64]
+#1246 shift sumreg:sign,frac R 0 bytes, 1 bits
+#1247 shift R -&gt; sumreg:frac,sign
+#1248 expAdj--            
+#1249 expAdj -&gt; Breg      
+#1250 sumreg:frac -&gt; tmpA:frac
+#1251 adder: tmpA:exp - Breg cin=1
+#1252 sumreg:frac -&gt; tmpA:exp
+#1253 tmpA -&gt; st(0)       
+#1254 RNI                  <span>end of FPATAN</span>
+#1255 NOP                 
+#1256 NOP                 
+<span>FYL2X,FYL2XP1:</span>
+#1257 st(0) -&gt; tmpA       
+#1258 1 -&gt; expConv        
+#1259 jmp #1285 if reverse bit
+#1260 constant -&gt; Breg/rnd
+#1261 adder: tmpA:frac - Breg cin=1
+#1262 jmp #1271 if not adder pos
+#1263 jmp #1284 if not Sum register is zero
+#1264 call J19            
+#1265 expconst 0x3ffe     
+#1266 high bit -&gt; tmpA:frac
+#1267 expConst -&gt; tmpA:sign,exp
+#1268 call ADD/SUB        
+#1269 tmpA:frac -&gt; tmpC   
+#1270 jmp J13             
+#1271 shift tmpA:frac L 0 bytes, 1 bits
+#1272 shift L -&gt; sumreg:frac,rnd
+#1273 jmp #1277 if not Sum register is zero
+#1274 call J19            
+#1275 xchg tmp            
+#1276 jmp #1269           
+#1277 call J21            
+#1278 tmpA:frac -&gt; Breg/rnd
+#1279 adder: shiftcount + 0 cin=1
+#1280 sumreg:frac -&gt; tmpA:frac
+#1281 shift L -&gt; sumreg:frac,sign,rnd
+#1282 call J14            
+#1283 jmp #1310           
+#1284 jmp #1313           
+#1285 expconst 0x3fff     
+#1286 tmpA:exp -&gt; Breg    
+#1287 jmp J13 if tmpA:tag ZERO
+#1288 expConst -&gt; tmpB:exp
+#1289 adder: tmpB:exp - Breg cin=1
+#1290 call CREATE_DENORM  
+#1291 zero -&gt; st(0)       
+#1292 tmpA:frac -&gt; tmpC   
+#1293 jmp #1311 if tmpA sign
+#1294 adder: zero + Breg cin=0, roundmode, 1 -&gt; bit63
+#1295 sumreg:frac,rnd -&gt; Breg/rnd
+#1296 tmpA:frac -&gt; sumreg:frac,rnd
+#1297 call J14            
+#1298 sumreg:frac,rnd -&gt; tmpC
+#1299 zero -&gt; Breg        
+#1300 jmp #1308 if reg bit 63
+#1301 shift sumreg:frac,rnd L 0 bytes, 1 bits
+#1302 shift L -&gt; tmpC     
+#1303 1 -&gt; Breg           
+#1304 adder: shiftcount + Breg cin=0
+#1305 sumreg:frac -&gt; shiftcount
+#1306 jmp #1308 if not exponent[6:14] != 0
+#1307 sumreg:frac -&gt; expConv
+#1308 tmpA:exp -&gt; sumreg:frac
+#1309 jmp #1336           
+#1310 jmp #1321           
+#1311 zero -&gt; Breg/rnd    
+#1312 jmp #1308           
+#1313 adder: tmpA:exp + 0 cin=1
+#1314 sumreg:frac -&gt; tmpA:exp
+#1315 shift tmpA:frac R 0 bytes, 1 bits
+#1316 shift R -&gt; Breg/rnd 
+#1317 high bit -&gt; tmpB:frac
+#1318 adder: tmpB:frac - Breg cin=1, roundmode
+#1319 1 -&gt; tmpA sign      
+#1320 zero -&gt; tmpA:frac   
+#1321 sumreg:frac,rnd -&gt; tmpC
+#1322 call J19            
+#1323 tmpB -&gt; st(0)       
+#1324 tmpC -&gt; sumreg:frac,rnd
+#1325 jmp #1330 if not Sum register is zero
+#1326 NaN -&gt; shiftcount   
+#1327 shift tmpC L 7 bytes, 7 bits
+#1328 shiftcount -&gt; Breg/rnd
+#1329 jmp #1333           
+#1330 call J21            
+#1331 adder: tmpA:frac + Breg cin=0
+#1332 sumreg:frac -&gt; shiftcount
+#1333 shift L -&gt; tmpC     
+#1334 adder: tmpA:exp - Breg cin=1
+#1335 tmpA:frac -&gt; Breg   
+#1336 expconst 0x3ff0     
+#1337 adder: sumreg:frac - Breg cin=1
+#1338 sumreg:frac -&gt; tmpA:exp
+#1339 expConst -&gt; Breg    
+#1340 adder: tmpA:exp - Breg cin=1
+#1341 jmp #1345 if adder pos
+#1342 adder: tmpA:exp + 0 cin=1
+#1343 sumreg:frac -&gt; tmpA:exp
+#1344 jmp #1370           
+#1345 sumreg:frac -&gt; loopcounter
+#1346 expconst 0x3ffe     
+#1347 tmpA:exp -&gt; Breg    
+#1348 expConst -&gt; tmpB:frac
+#1349 adder: tmpB:frac - Breg cin=1
+#1350 sumreg:frac -&gt; shiftcount
+#1351 expconst 0x0010     
+#1352 shift tmpC R count byte bit
+#1353 tmpC -&gt; Breg/rnd    
+#1354 adder: shift R + Breg cin=0, roundmode
+#1355 sumreg sign -&gt; cordic, shl
+#1356 jmp #1359 if not sumreg[64]
+#1357 sumreg:frac,rnd -&gt; tmpC
+#1358 expAdj--            
+#1359 jmp #1360           
+#1360 shift tmpC R loopcount
+#1361 shift R -&gt; Breg/rnd, 1 -&gt; bit63
+#1362 adder: tmpC + Breg cin=0, roundmode
+#1363 sumreg sign -&gt; cordic, shl
+#1364 jmp #1366 if not sumreg[64]
+#1365 sumreg:frac,rnd -&gt; tmpC
+#1366 shift tmpC L 0 bytes, 1 bits
+#1367 shift L -&gt; tmpC     
+#1368 jmp #1359 if not const latch zero
+#1369 expConst -&gt; shiftcount
+#1370 0 -&gt; constSel       
+#1371 except:precision    
+#1372 jmp #1376 if exponent[6:14] != 0
+#1373 tmpC -&gt; sumreg:frac,sign,rnd
+#1374 NaN -&gt; Breg/rnd     
+#1375 jmp #1395           
+#1376 tmpC -&gt; tmpB:frac   
+#1377 tmpC -&gt; Breg/rnd    
+#1378 call SQUARE         
+#1379 shift sumreg:frac,rnd R count byte bit
+#1380 shift R -&gt; Breg/rnd 
+#1381 adder: tmpC - Breg cin=1, roundmode
+#1382 shift tmpC R count byte bit
+#1383 sumreg:frac,rnd -&gt; tmpC
+#1384 NaN -&gt; tmpA:frac    
+#1385 shift R -&gt; Breg/rnd 
+#1386 adder: tmpA:frac - Breg cin=1, roundmode
+#1387 shift sumreg:frac,rnd L 0 bytes, 1 bits
+#1388 shift L -&gt; sumreg:frac,sign,rnd
+#1389 shift tmpC R count byte bit
+#1390 shift R -&gt; Breg/rnd 
+#1391 adder: sumreg:sign,frac,rnd - Breg cin=1, roundmode
+#1392 shift sumreg:sign,frac,rnd R 0 bytes, 1 bits
+#1393 shift R -&gt; Breg/rnd 
+#1394 tmpC -&gt; sumreg:frac,sign,rnd
+#1395 call J14            
+#1396 sumreg:frac,rnd -&gt; Breg/rnd
+#1397 constant -&gt; tmpB:frac
+#1398 call SQUARE         
+#1399 shift sumreg:frac,rnd L 0 bytes, 1 bits
+#1400 shift L -&gt; sumreg:frac,rnd
+#1401 #15 -&gt; loopcounter  
+#1402 jmp #1405 if not cordic[0]
+#1403 log const -&gt; Breg/rnd
+#1404 adder: sumreg:frac,rnd + Breg cin=0, roundmode
+#1405 cordic shr          
+#1406 shift sumreg:sign,frac,rnd R 0 bytes, 1 bits
+#1407 jmp #1410 if cordic==0
+#1408 shift R -&gt; sumreg:frac,sign,rnd
+#1409 jmp #1402 if not const latch zero
+#1410 jmp #1414 if not sumreg[64]
+#1411 shift sumreg:sign,frac,rnd R 0 bytes, 1 bits
+#1412 shift R -&gt; sumreg:frac,rnd
+#1413 expAdj--            
+#1414 call J21            
+#1415 shift L -&gt; tmpC     
+#1416 adder: tmpA:exp - Breg cin=1
+#1417 expAdj -&gt; Breg      
+#1418 adder: sumreg:frac - Breg cin=1
+#1419 adder: sumreg:frac + 0 cin=1
+#1420 sumreg:frac -&gt; tmpA:exp
+#1421 st(0) -&gt; tmpB       
+#1422 jmp #1446 if tmpB:tag ZERO
+#1423 tmpA:exp -&gt; Breg    
+#1424 adder: tmpB:exp - Breg cin=1
+#1425 sumreg:frac -&gt; expConv
+#1426 sumreg:frac -&gt; shiftcount
+#1427 jmp #1431 if exponent[6:14] != 0
+#1428 zero -&gt; Breg        
+#1429 shift tmpC L 0 bytes, 0 bits
+#1430 jmp #1435           
+#1431 shift tmpC R count byte bit
+#1432 shift R -&gt; Breg     
+#1433 shift tmpC L ~count byte bit
+#1434 NOP                 
+#1435 rounding(h) -&gt; Breg[grs]
+#1436 jmp #1439 if unsigned sub
+#1437 adder: tmpB:frac + Breg cin=0, roundmode
+#1438 jmp #1444           
+#1439 adder: tmpB:frac - Breg cin=1, roundmode
+#1440 call J21            
+#1441 adder: tmpB:exp - Breg cin=1
+#1442 sumreg:frac -&gt; tmpB:exp
+#1443 shift L -&gt; sumreg:frac,rnd
+#1444 sumreg:frac,rnd -&gt; tmpC
+#1445 tmpB:sign,exp -&gt; tmpA:sign,exp
+<span>J13:</span>
+#1446 empty -&gt; SP(0) tag  
+#1447 stackPtr++          
+#1448 st(0) -&gt; tmpB       
+#1449 cond3b -&gt; tmpA sign 
+#1450 jmp #1454 if not tmpB:tag ZERO
+#1451 tmpA sign -&gt; tmpB sign
+#1452 tmpB -&gt; st(0)       
+#1453 RNI                 
+#1454 jmp #1459 if tmpA:tag ZERO
+#1455 tmpC -&gt; Breg/rnd    
+#1456 call SQUARE         
+#1457 call J17            
+#1458 call NONNORMAL_RESULT if not exp normal
+#1459 tmpA -&gt; st(0)       
+#1460 RNI                  <span>end of FYL2X</span>
+#1461 NOP                 
+#1462 NOP                 
+<span>FDECSTP,FINCSTP:</span>
+#1463 jmp #1466 if op&amp;1   
+#1464 stackPtr--          
+#1465 RNI                 
+#1466 stackPtr++          
+#1467 RNI                  <span>end of FDECSTP, FINCSTP</span>
+<span>FXAM:</span>
+#1468 st(0) -&gt; tmpA       
+#1469 SP(0) tag -&gt; CC03, stack overflow?
+#1470 cond28 -&gt; CC1       
+#1471 1 -&gt; CC2 (inv?)     
+#1472 jmp #1476 if tmpA:tag SPECIAL
+#1473 jmp #1475 if not tmpA top bit
+#1474 0 -&gt; CC2 (inv?)     
+#1475 RNI                 
+#1476 tmpA:exp -&gt; sumreg:frac
+#1477 jmp #1480 if not Sum register is zero
+#1478 01 (=) -&gt; CC03      
+#1479 jmp #1474           
+#1480 shift tmpA:frac L 0 bytes, 1 bits
+#1481 shift L -&gt; sumreg:frac
+#1482 jmp #1474 if Sum register is zero
+#1483 RNI                  <span>end of FXAM</span>
+<span>SPECIAL_TMPS (J5):</span>
+#1484 call SPECIAL_VAL if tmpA:tag SPECIAL <span>handle special values in tmpA/tmpB</span>
+#1485 xchg tmp            
+#1486 call SPECIAL_VAL if tmpA:tag SPECIAL <span>handle tmpB special</span>
+#1487 xchg tmp            
+#1488 1 -&gt; flag            <span>flag=1 by default</span>
+#1489 jmp #1500 if not tmp anomalous <span>0 -&gt; expConv if tmps okay</span>
+#1490 1 -&gt; expConv        
+#1491 jmp #1497 if not tmpA/B empty
+#1492 except:invalid       <span>Invalid if either empty</span>
+#1493 jmp #1525 if compare instruction <span>No NaN for comparison</span>
+#1494 jmp #1511 if intr    <span>Return if interrupt not masked</span>
+#1495 NaN -&gt; tmpA          <span>NaN if interrupt masked</span>
+#1496 return              
+#1497 jmp #1502 if tmpA:tag SPECIAL <span>special cases</span>
+#1498 jmp #1505 if tmpB:tag SPECIAL
+#1499 0 -&gt; flag            <span>div normal path:</span>
+#1500 zero -&gt; expConv      <span>return flag 0, expConv 0</span>
+#1501 return              
+#1502 call SPECIAL_VAL     <span>tmpA special</span>
+#1503 jmp #1512 if not flag <span>jump if NaN, fallthrough if infinity</span>
+#1504 jmp #1509 if not tmpB:tag SPECIAL
+#1505 xchg tmp             <span>tmpB special</span>
+#1506 call SPECIAL_VAL    
+#1507 xchg tmp            
+#1508 jmp #1521 if not flag <span>jump if NaN, return if infinity</span>
+#1509 0 -&gt; flag            <span>clear flag, return</span>
+#1510 return              
+#1511 RNI                  <span>end instruction with interrupt</span>
+#1512 jmp #1522 if not tmpB:tag SPECIAL <span>tmpA NaN, now check tmpB</span>
+#1513 xchg tmp            
+#1514 call SPECIAL_VAL     <span>check tmpB</span>
+#1515 xchg tmp            
+#1516 jmp #1522 if flag    <span>jump if tmpB is not NaN</span>
+#1517 except:invalid       <span>invalid exception</span>
+#1518 tmpB:frac -&gt; Breg    <span>Both args are NaN, find larger</span>
+#1519 adder: tmpA:frac - Breg cin=1
+#1520 jmp #1522 if adder pos <span>see if tmpA &lt; tmpB</span>
+#1521 tmpB -&gt; tmpA         <span>Take larger</span>
+#1522 except:invalid       <span>invalid exception</span>
+#1523 jmp #1525 if compare instruction <span>no interrupt for comparison instruction</span>
+#1524 jmp #1511 if intr    <span>end instruction with interrupt</span>
+#1525 1 -&gt; flag            <span>return with flag set</span>
+#1526 return               <span>end of J5</span>
+<span>FSQRT:</span>
+#1527 st(0) -&gt; tmpA       
+#1528 jmp #1539 if tmpA:tag ZERO
+#1529 jmp #1540 if not tmp anomalous
+#1530 call SPECIAL_VAL if tmpA:tag SPECIAL
+#1531 jmp #1540 if not tmp anomalous
+#1532 jmp #1536 if not tmpA:tag SPECIAL
+#1533 jmp #1537 if not flag
+#1534 jmp #1536 if tmpA sign
+#1535 jmp #1539 if affine ∞
+#1536 NaN -&gt; tmpA         
+#1537 except:invalid      
+#1538 jmp #1524 if intr   
+#1539 jmp #1570           
+#1540 jmp #1536 if tmpA sign
+#1541 jmp #1536 if not tmpA top bit
+#1542 tmpA:exp -&gt; expConv 
+#1543 expConv -&gt; sumreg:frac
+#1544 shift sumreg:frac R 0 bytes, 1 bits
+#1545 shift R -&gt; tmpA:exp 
+#1546 jmp #1549 if not expConv[0]
+#1547 tmpA:frac -&gt; skipShifter
+#1548 jmp #1552           
+#1549 expAdj--            
+#1550 shift tmpA:frac L 0 bytes, 1 bits
+#1551 shift L -&gt; skipShifter
+#1552 zero -&gt; sumreg:frac,sign,rnd
+#1553 zero -&gt; Breg/rnd    
+#1554 2L sqrt -&gt; sum shift ctrl
+#1555 #63 -&gt; loopcounter  
+#1556 adder: sumreg:sign,frac, loop
+#1557 set sumShift        
+#1558 adder: sumreg:sign,frac, sign -&gt; sumReg2
+#1559 jmp #1561 if adder pos
+#1560 adder: sumreg:sign,frac + Breg cin=1
+#1561 sumreg nonzero -&gt; sticky
+#1562 adder: zero + Breg cin=0
+#1563 call ADJUST_PRECISION
+#1564 sumreg:frac -&gt; tmpA:frac
+#1565 1 -&gt; Breg           
+#1566 adder: tmpA:exp - Breg cin=1
+#1567 expAdj -&gt; Breg      
+#1568 adder: sumreg:frac + Breg cin=0
+#1569 sumreg:frac -&gt; tmpA:exp
+#1570 tmpA -&gt; st(0)       
+#1571 RNI                  <span>end of FSQRT</span>
+<span>SPECIAL_VAL (J12):</span>
+#1572 tmpA:exp -&gt; sumreg:frac <span>handle special value</span>
+#1573 jmp #1581 if not Sum register is zero <span>test exp for denorm</span>
+#1574 except:denorm       
+#1575 jmp #1577 if compare instruction <span>No exception for comparison</span>
+#1576 jmp #1571 if DE (denormalized) interrupt <span>RNI if exception</span>
+#1577 norm -&gt; tmpA tag     <span>handle denorm: tag empty? or valid?</span>
+#1578 1 -&gt; tmpA:exp        <span>Change to unnorm</span>
+#1579 0 -&gt; flag            <span>clear cond31</span>
+#1580 return              
+#1581 shift tmpA:frac L 0 bytes, 1 bits <span>shift to check if infinity vs NaN</span>
+#1582 shift L -&gt; sumreg:frac
+#1583 jmp #1579 if not Sum register is zero <span>clear cond31 for NaN</span>
+#1584 1 -&gt; flag            <span>set cond31 for infinity</span>
+#1585 return               <span>end of J12</span>
+<span>FPREM:</span>
+#1586 1 -&gt; CC2 (inv?)     
+#1587 st(0) -&gt; tmpA       
+#1588 stackPtr++          
+#1589 st(0) -&gt; tmpB       
+#1590 stackPtr--          
+#1591 jmp #1606 if not tmp anomalous
+#1592 call SPECIAL_TMPS   
+#1593 jmp #1605 if flag   
+#1594 jmp #1596 if not expConv[0]
+#1595 jmp #1601 if not tmpA:tag SPECIAL
+#1596 except:invalid      
+#1597 NaN -&gt; tmpA         
+#1598 jmp #1571 if intr   
+#1599 1 -&gt; expConv        
+#1600 jmp #1605           
+#1601 1L divX -&gt; sum shift ctrl
+#1602 tmpA:frac -&gt; sumreg:frac
+#1603 set sumShift        
+#1604 jmp #1632           
+#1605 jmp #1636 if expConv[0]
+#1606 tmpB:exp -&gt; Breg/rnd
+#1607 adder: tmpA:exp - Breg cin=1, roundmode
+#1608 sumreg:frac -&gt; expConv
+#1609 jmp #1601 if not adder pos
+#1610 0 -&gt; flag           
+#1611 jmp #1613 if not Sum register is zero
+#1612 1 -&gt; flag           
+#1613 sumreg:frac -&gt; Breg 
+#1614 jmp #1618 if exponent[6:14] != 0
+#1615 NaN -&gt; shiftcount   
+#1616 0 -&gt; CC2 (inv?)     
+#1617 shiftcount -&gt; Breg  
+#1618 adder: tmpA:exp - Breg cin=1
+#1619 sumreg:frac -&gt; tmpA:exp
+#1620 adder: zero + Breg cin=0
+#1621 1 -&gt; Breg           
+#1622 adder: sumreg:frac - Breg cin=1
+#1623 sumreg:frac -&gt; loopcounter
+#1624 tmpA:frac -&gt; sumreg:frac,sign,rnd
+#1625 tmpB:frac -&gt; Breg/rnd
+#1626 1L divX -&gt; sum shift ctrl
+#1627 jmp #1629 if flag   
+#1628 adder: sumreg:sign,frac, loop
+#1629 set sumShift        
+#1630 adder: sumreg:sign,frac, quotient shift, quotient shift
+#1631 adder: sumreg:sign,frac, mode mN
+#1632 jmp #1637 if not Sum register is zero
+#1633 tmpA sign -&gt; sign latch
+#1634 zero -&gt; tmpA        
+#1635 sign latch -&gt; tmpA sign
+#1636 jmp #1643           
+#1637 call J21            
+#1638 shift L -&gt; tmpA:frac
+#1639 adder: tmpA:exp - Breg cin=1
+#1640 sumreg:frac -&gt; expConv
+#1641 sumreg:frac -&gt; tmpA:exp
+#1642 call NONNORMAL_RESULT if not exp normal
+#1643 shift quotient R 0 bytes, 3 bits
+#1644 shift R -&gt; sumreg:frac,rnd
+#1645 frac0 -&gt; CC1        
+#1646 tmpA -&gt; st(0)       
+#1647 RNI                  <span>end of FPREM</span><script type="module" src="./microcode_files/vce701823e78c4301a35b7e07294d87301792088814092" integrity="sha512-UKNk8GbxkABxKcXYuLkO16EleLGUkcvJWtpSNmExE0Too3ZaFAxTscNWEc1OdAv5/BikHawapSCaiD2XCmp+Bw==" data-cf-beacon="{&quot;version&quot;:&quot;2024.11.0&quot;,&quot;token&quot;:&quot;c59e15d5f5b6470ba1236147fb9ab3e5&quot;,&quot;r&quot;:1,&quot;spa&quot;:2}" crossorigin="anonymous"></script>
+</pre></body></html>

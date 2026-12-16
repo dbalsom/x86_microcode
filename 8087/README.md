@@ -15,7 +15,7 @@ This presents a challenge for traditional ROM extraction tools, so a CNN was emp
 I'm looking for help verifying the correctness of the ROM extraction due to the ambiguity of small and medium transistors.
 You can view the full microcode ROM image and report issues using the [8087 microcode web viewer](https://8087.martypc.net).
 
-## 8087_microcode_rom_01.txt
+### 8087_microcode_rom_01.txt
 
 The extracted literal content of the 8087 microcode ROM. 
 
@@ -24,20 +24,41 @@ The extracted literal content of the 8087 microcode ROM.
  - 2: Medium transistor
  - 3: Large transistor
 
-## /images/8087_microcode_rom_01.png
+### /images/8087_microcode_rom_01.png
 
 A graphical representation of the 8087 microcode ROM as an 2bpp indexed color PNG.
 
 ![8087_microcode_decoded](./images/8087_microcode_01.png)
 
-Word extraction has not yet been performed. It will be tricky as the 8:1 row multiplexing logic is inverted every 8 rows 
-and the exact 8087 word format is unknown.
-
-
-## /images/upper-decoder.jpg
+### /images/upper-decoder.jpg
 
 A die photo by Ken Shirriff of the upper microcode decoder circuitry.
 
-## /images/lower-decoder.jpg
+### /images/lower-decoder.jpg
 
 A die photo by Ken Shirriff of the lower microcode decoder circuitry.
+
+## Disassembly
+
+### [microcode.html](./ken/microcode.html)
+
+[Ken Shirriff's 8087 microcode disassembly](https://static.righto.com/8087/microcode.html) is reproduced here, with permission.
+
+It is also presented in [ASCII form](./8087_microcode_disassembly_01.txt)
+
+## QS0-Dumped Microcode
+
+### [8087-raw-qs0-dump.txt](./8087-raw-qs0-dump.txt)
+
+On 2026/12/16, an Intel QC8087-3 I4370035 was coerced into dumping its microcode ROM via manipulating the QS0 pin during
+RESET, a technique proposed by Ken Shirriff after analysis of a state machine attached to QS0. 
+
+The raw dump disagrees with the above ROM extraction by one bit, bit 8 in word 02C4h. This bit was verified in the 
+original die imagery as correct; therefore this single-bit difference likely represents a legitimate difference between
+model/steppings. The bit flip changes an RNI to an RNI2, so no major functional difference.
+
+### [8087-microcode-dump.html](./8087-microcode-dump.html)
+
+A WaveDrom rendering of the 8087 QS0 microcode readout sequence.
+
+
